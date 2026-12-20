@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="ブラウザ内で音声を録音・解析するWebAssembly音声スコープ。440Hzテスト音、音声ファイル入力、波形・FFT表示に対応。">
+  <title>Audio Scope | WebAssembly 音声解析</title>
+  <style>
+    :root {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      color: #142237;
+      background: #eef3f9;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; line-height: 1.65; }
+    .layout { width: min(100% - 2rem, 1060px); margin: 0 auto; padding: 2rem 0 3.5rem; }
+    header { margin-bottom: 1.5rem; }
+    h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); line-height: 1.3; }
+    h2 { font-size: 1.15rem; margin: 0 0 .65rem; }
+    .subtitle { color: #405572; margin: .55rem 0 0; }
+    .panel { background: #fff; border: 1px solid #dae3ee; border-radius: 14px; padding: 1.25rem; margin: 1rem 0; box-shadow: 0 2px 12px #1932550c; }
+    .rows { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    button, input, select, a { font: inherit; }
+    button { background: #215fc3; color: #fff; border: 1px solid #215fc3; border-radius: 9px; padding: .65rem 1.05rem; min-height: 43px; cursor: pointer; font-weight: 650; }
+    button:hover:not(:disabled) { background: #154a9e; }
+    button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #f19e38; outline-offset: 2px; }
+    button:disabled { cursor: not-allowed; opacity: .52; }
+    button.secondary { background: #fff; color: #204d93; }
+    button.secondary:hover:not(:disabled) { background: #eef4ff; }
+    input[type=file] { max-width: 100%; }
+    select { border: 1px solid #9daec5; border-radius: 7px; padding: .5rem; background: #fff; }
+    select[hidden], a[hidden] { display: none; }
+    audio { max-width: 100%; width: 360px; display: block; margin: .75rem 0 .4rem; }
+    .status { display: block; margin: .5rem 0 0; color: #27405e; overflow-wrap: anywhere; }
+    #wasmStatus { font-weight: 650; }
+    .help { font-size: .92rem; color: #495e77; margin: .55rem 0 0; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; margin: 1rem 0; }
+    .metric { background: #f4f8ff; border: 1px solid #dce6f6; border-radius: 10px; padding: .85rem; min-width: 0; }
+    .metric dt { font-size: .86rem; color: #425570; }
+    .metric dd { font-variant-numeric: tabular-nums; font-weight: 720; font-size: clamp(1rem, 2vw, 1.4rem); margin: .25rem 0 0; overflow-wrap: anywhere; }
+    .graphs { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .graph { min-width: 0; }
+    .graph h3 { font-size: 1rem; margin: 0 0 .5rem; }
+    canvas { display: block; width: 100%; height: auto; background: #f8fafc; border: 1px solid #d5deea; border-radius: 7px; }
+    .notice { padding: .85rem 1rem; background: #f3f7fc; border-radius: 9px; border-left: 3px solid #517eb7; }
+    .notice p { margin: .25rem 0; }
+    footer { margin-top: 1.5rem; color: #52647c; font-size: .9rem; }
+    a { color: #174d99; }
+    @media (max-width: 750px) {
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .graphs { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 390px) {
+      .metrics { grid-template-columns: 1fr; }
+    }
+  </style>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main class="layout">
+    <header>
+      <h1>Audio Scope <small lang="en">/ Wasm</small></h1>
+      <p class="subtitle">ブラウザだけで録音・音声ファイルを解析。4096サンプル窓のFFT、波形と周波数成分を確認できます。</p>
+    </header>
+
+    <section class="panel" aria-labelledby="wasmHeading">
+      <h2 id="wasmHeading">解析エンジン</h2>
+      <p id="wasmStatus" class="status" role="status" aria-live="polite">Wasm を読み込み中…</p>
+      <p class="help">音声解析のFFTと数値計算はWebAssemblyで実行します。読み込みに失敗した場合、JavaScriptによるFFTへの切替は行いません。</p>
+    </section>
+
+    <section class="panel" aria-labelledby="recordHeading">
+      <h2 id="recordHeading">マイク録音</h2>
+      <div class="rows">
+        <button id="recordBtn" type="button" disabled>録音開始</button>
+        <button id="stopBtn" class="secondary" type="button" disabled>録音停止</button>
+      </div>
+      <p id="recordStatus" class="status" role="status" aria-live="polite">録音していません。</p>
+      <label for="playback">録音音声の再生</label>
+      <audio id="playback" controls preload="none">このブラウザでは音声を再生できません。</audio>
+      <a id="downloadLink" href="#" download hidden>録音ファイルをダウンロード</a>
+      <p class="help">録音停止時にマイクを解放し、録音データを自動解析します。録音開始にはマイクへの許可が必要です。</p>
+    </section>
+
+    <section class="panel" aria-labelledby="sourceHeading">
+      <h2 id="sourceHeading">ファイル入力・テスト音</h2>
+      <div class="rows">
+        <label for="fileInput">音声ファイル：</label>
+        <input id="fileInput" type="file" accept="audio/*" disabled>
+      </div>
+      <div class="rows" style="margin-top: 1rem">
+        <label for="channelSelect">解析チャンネル：</label>
+        <select id="channelSelect" hidden disabled>
+          <option value="0">CH 1</option>
+          <option value="1">CH 2</option>
+        </select>
+      </div>
+      <div class="rows" style="margin-top: 1rem">
+        <button id="testToneBtn" type="button" disabled>440Hzテスト音を解析</button>
+        <span class="help">48,000Hz・振幅0.8・1秒（マイク不要）</span>
+      </div>
+      <p class="help">ステレオ音声はCH 1 / CH 2を切り替えて再解析できます。長い音声は1024サンプル刻みでRMS最大の4096サンプル窓を選び、短い音声はゼロ詰めします。</p>
+    </section>
+
+    <section class="panel" aria-labelledby="resultHeading">
+      <h2 id="resultHeading">解析結果（4096サンプル窓）</h2>
+      <dl class="metrics">
+        <div class="metric"><dt>RMS</dt><dd id="rms">0.000000</dd></div>
+        <div class="metric"><dt>ピーク</dt><dd id="peak">0.000000</dd></div>
+        <div class="metric"><dt>支配的周波数</dt><dd id="dominantHz">0.00 Hz</dd></div>
+        <div class="metric"><dt>スペクトル重心</dt><dd id="centroidHz">0.00 Hz</dd></div>
+      </dl>
+      <div class="graphs">
+        <div class="graph">
+          <h3>波形（4096サンプル）</h3>
+          <canvas id="waveform" width="480" height="220" role="img" aria-label="選択した窓の音声波形">波形のCanvas表示には対応ブラウザが必要です。</canvas>
+        </div>
+        <div class="graph">
+          <h3>FFTスペクトル（2048 bin）</h3>
+          <canvas id="spectrum" width="480" height="220" role="img" aria-label="解析した音声の周波数スペクトル">スペクトルのCanvas表示には対応ブラウザが必要です。</canvas>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="privacyHeading">
+      <h2 id="privacyHeading">プライバシー・動作条件</h2>
+      <div class="notice">
+        <p><strong>音声は外部送信しません。</strong> 録音、デコード、解析、表示はブラウザ内で行います。<code>fetch</code> は同じサイトの <code>analyzer.wasm</code> を読み込む用途だけに使用します。</p>
+        <p><strong>マイクはHTTPSまたはlocalhostでのみ利用できます。</strong> 許可しなくても音声ファイル入力と内蔵440Hzテスト音による解析を利用できます。</p>
+      </div>
+    </section>
+
+    <footer>
+      <p>解析処理：C / WebAssembly（4096点radix-2 FFT、Hann窓）・UIと録音：JavaScript</p>
+      <p><a href="./README.md">使い方・ビルド・テストについて</a></p>
+    </footer>
+  </main>
+</body>
+</html>
