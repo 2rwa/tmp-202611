@@ -1,0 +1,40 @@
+name: Audio Scope WebAssembly regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - audio-scope/**
+      - tests/audio-scope.test.mjs
+      - tests/audio-scope.browser.cjs
+      - .github/workflows/audio-scope.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build Wasm and test audio analysis in Node and Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install clang and wasm-ld if missing
+        run: |
+          if ! command -v clang >/dev/null 2>&1 || ! command -v wasm-ld >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y clang lld
+          fi
+      - name: Build Audio Scope WebAssembly
+        run: bash audio-scope/build.sh audio-scope/analyzer.wasm
+      - name: Run dependency-free Node WebAssembly regression tests
+        run: node tests/audio-scope.test.mjs
+      - name: Install Playwright 1.56.1 and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Run Chromium fake-microphone recording regression tests
+        run: node tests/audio-scope.browser.cjs
