@@ -14,6 +14,9 @@ on:
       - geo-mcp/**
       - fm-lab/**
       - ndlocr-lite-v2/**
+      - audio-scope/**
+      - tests/audio-scope.test.mjs
+      - tests/audio-scope.browser.cjs
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -62,6 +65,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install Audio Scope WebAssembly compiler if missing
+        if: steps.scope.outputs.ocr_only != 'true'
+        run: |
+          if ! command -v clang >/dev/null 2>&1 || ! command -v wasm-ld >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y clang lld
+          fi
+      - name: Build Audio Scope WebAssembly and run numeric regressions
+        if: steps.scope.outputs.ocr_only != 'true'
+        run: |
+          bash audio-scope/build.sh audio-scope/analyzer.wasm
+          node tests/audio-scope.test.mjs
       - name: Assemble all four historical HTML versions
         if: steps.scope.outputs.ocr_only != 'true'
         run: node scripts/build-site.cjs
@@ -200,6 +214,7 @@ jobs:
           cp -r orbit dist/orbit
           cp -r geo-mcp dist/geo-mcp
           cp -r fm-lab dist/fm-lab
+          cp -r audio-scope dist/audio-scope
           mkdir -p dist/ndlocr-lite-v2
           cp ndlocr-lite-v2/{index.html,app.mjs,ocr-logic.mjs,table-logic.mjs,document-io.mjs,daisy.mjs} dist/ndlocr-lite-v2/
           printf '%s\n' "$GITHUB_SHA" > dist/ndlocr-lite-v2/source-commit.txt
@@ -240,6 +255,9 @@ jobs:
           test -s dist/geo-mcp/index.html
           test -s dist/geo-mcp/app.js
           test -s dist/fm-lab/index.html
+          test -s dist/audio-scope/index.html
+          test -s dist/audio-scope/analyzer.wasm
+          test -s dist/audio-scope/app.js
           test -s dist/fm-lab/audio-worklet.mjs
           test -s dist/translate/wasm/wllama.wasm
           test -s dist/translate/compat/wllama.js
