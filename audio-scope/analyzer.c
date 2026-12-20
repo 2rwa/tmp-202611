@@ -9,6 +9,20 @@
  * explicit exports. No C runtime, libm, imports, or dynamic allocation.
  */
 
+/* Freestanding compiler support: LLVM may lower array clearing to memset.
+ * Volatile byte stores ensure this implementation cannot recursively
+ * optimize its own loop back into a memset call under -O2 -nostdlib.
+ * This symbol is intentionally not exported by the Wasm linker.
+ */
+void *memset(void *destination, int value, __SIZE_TYPE__ length) {
+    volatile unsigned char *out = (volatile unsigned char *)destination;
+    const unsigned char byte = (unsigned char)value;
+    for (__SIZE_TYPE__ i = 0; i < length; ++i) {
+        out[i] = byte;
+    }
+    return destination;
+}
+
 #define FFT_SIZE 4096u
 #define SPECTRUM_SIZE (FFT_SIZE / 2u)
 #define PI 3.14159265358979323846
